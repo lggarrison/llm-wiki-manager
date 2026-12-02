@@ -28,6 +28,20 @@ function stripMarkdownExtension(input: string): string {
   return input.replace(/\.md$/i, '');
 }
 
+function splitWikilinkTarget(input: string): { pageTarget: string; anchor: string } {
+  const hashIndex = input.indexOf('#');
+  if (hashIndex < 0) return { pageTarget: input, anchor: '' };
+  return {
+    pageTarget: input.slice(0, hashIndex),
+    anchor: input.slice(hashIndex + 1),
+  };
+}
+
+function anchorFragment(anchor: string): string {
+  const slug = slugify(anchor);
+  return slug ? `#${slug}` : '';
+}
+
 function markdownLinkFromWikiRoot(wikiDir: string, file: string, wikiRootTarget: string): string {
   return relative(dirname(file), resolve(wikiDir, wikiRootTarget)).replace(/\\/g, '/');
 }
@@ -106,10 +120,16 @@ function migrateWikilinks(
   const replaceLinks = (text: string): string =>
     text.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => {
       changed = true;
-      const trimmedTarget = stripMarkdownExtension(target.trim());
-      const slug = slugify(trimmedTarget);
+      const { pageTarget, anchor } = splitWikilinkTarget(target.trim());
+      const trimmedTarget = stripMarkdownExtension(pageTarget.trim());
+      const fragment = anchorFragment(anchor);
       const linkText = (label ?? target).trim();
 
+      if (!trimmedTarget) {
+        return `[${linkText}](${fragment || '#'})`;
+      }
+
+      const slug = slugify(trimmedTarget);
       let wikiRootTarget: string;
       if (trimmedTarget.includes('/')) {
         wikiRootTarget = `${trimmedTarget
@@ -121,7 +141,7 @@ function migrateWikilinks(
         wikiRootTarget = matches.length === 1 ? matches[0] : `concepts/${slug}.md`;
       }
 
-      return `[${linkText}](${markdownLinkFromWikiRoot(wikiDir, file, wikiRootTarget)})`;
+      return `[${linkText}](${markdownLinkFromWikiRoot(wikiDir, file, wikiRootTarget)}${fragment})`;
     });
 
   const migrateBody = (body: string): string => {

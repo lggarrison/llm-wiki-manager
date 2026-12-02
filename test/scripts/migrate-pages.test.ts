@@ -119,6 +119,44 @@ describe('migrate-pages', () => {
     expect(readFileSync(join(wikiDir, 'entities', 'bar.md'), 'utf8')).toContain('[Foo](foo.md)');
   });
 
+  it('keeps wikilink anchors after the resolved markdown path', () => {
+    const { wikiDir } = makeTmpProject();
+    writePage(
+      wikiDir,
+      'entities/foo.md',
+      fm({ title: 'Foo', type: 'overview', tags: ['foo'] }) + '\n# Foo\n',
+    );
+    writePage(
+      wikiDir,
+      'concepts/links.md',
+      fm({ title: 'Links', type: 'concept' }) +
+        '\nSee [[foo#Deep Section|Foo deep dive]] and [[entities/foo#API Notes|API notes]].\n',
+    );
+
+    runMigrateWiki(wikiDir);
+
+    const content = readFileSync(join(wikiDir, 'concepts', 'links.md'), 'utf8');
+    expect(content).toContain('[Foo deep dive](../entities/foo.md#deep-section)');
+    expect(content).toContain('[API notes](../entities/foo.md#api-notes)');
+    expect(content).not.toContain('foo#deep-section.md');
+    expect(content).not.toContain('foo#api-notes.md');
+  });
+
+  it('converts same-page wikilink anchors to markdown fragments', () => {
+    const { wikiDir } = makeTmpProject();
+    writePage(
+      wikiDir,
+      'concepts/links.md',
+      fm({ title: 'Links', type: 'concept' }) + '\nSee [[#Deep Section|details]].\n',
+    );
+
+    runMigrateWiki(wikiDir);
+
+    expect(readFileSync(join(wikiDir, 'concepts', 'links.md'), 'utf8')).toContain(
+      '[details](#deep-section)',
+    );
+  });
+
   it('prefers an existing bare-slug target outside concepts when it is unambiguous', () => {
     const { wikiDir } = makeTmpProject();
     writePage(

@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  lstatSync,
   writeFileSync,
   existsSync,
 } from 'fs';
@@ -135,6 +136,17 @@ export function installConfigPath(projectRoot: string): string {
   return join(projectRoot, INSTALL_CONFIG_FILENAME);
 }
 
+function assertNotSymlinkWrite(path: string): void {
+  try {
+    if (lstatSync(path).isSymbolicLink()) {
+      throw new Error(`Refusing to write through symlink: ${path}`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+}
+
 export function readInstallConfig(projectRoot: string): InstallConfig | null {
   const path = installConfigPath(projectRoot);
   if (!existsSync(path)) return null;
@@ -142,7 +154,9 @@ export function readInstallConfig(projectRoot: string): InstallConfig | null {
 }
 
 export function writeInstallConfig(projectRoot: string, config: InstallConfig): void {
-  writeFileSync(installConfigPath(projectRoot), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  const path = installConfigPath(projectRoot);
+  assertNotSymlinkWrite(path);
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 }
 
 export function inferInstallConfig(projectRoot: string): InstallConfig | null {
@@ -436,6 +450,7 @@ export function mergePackageJsonDevDependency(
 ): MergeDevDependencyResult {
   const pkgPath = join(projectRoot, 'package.json');
   if (!existsSync(pkgPath)) return { status: 'no-package-json' };
+  assertNotSymlinkWrite(pkgPath);
 
   const pkg = readJsonFile<{
     dependencies?: Record<string, string>;
@@ -479,6 +494,7 @@ export function syncPackageJsonDevDependency(
 export function mergePackageJsonScripts(projectRoot: string): MergePackageJsonResult {
   const pkgPath = join(projectRoot, 'package.json');
   if (!existsSync(pkgPath)) return { status: 'no-package-json' };
+  assertNotSymlinkWrite(pkgPath);
 
   const pkg = readJsonFile<{ scripts?: Record<string, string> }>(pkgPath);
   if (!pkg.scripts) pkg.scripts = {};
@@ -547,6 +563,7 @@ function managedBlock(section: string): string {
 }
 
 export function amendFile(filePath: string, section: string): boolean {
+  assertNotSymlinkWrite(filePath);
   if (existsSync(filePath)) {
     const existing = readFileSync(filePath, 'utf8');
     if (existing.includes(MANAGED_SECTION_DELIMITER)) return false; // already amended
@@ -560,6 +577,7 @@ export function amendFile(filePath: string, section: string): boolean {
 }
 
 export function replaceManagedSection(filePath: string, section: string): boolean {
+  assertNotSymlinkWrite(filePath);
   if (!existsSync(filePath)) {
     writeFileSync(filePath, `${managedBlock(section)}\n`, 'utf8');
     return true;
@@ -598,6 +616,7 @@ export type SyncPackageJsonResult =
 export function syncPackageJsonScripts(projectRoot: string): SyncPackageJsonResult {
   const pkgPath = join(projectRoot, 'package.json');
   if (!existsSync(pkgPath)) return { status: 'no-package-json' };
+  assertNotSymlinkWrite(pkgPath);
 
   const pkg = readJsonFile<{ scripts?: Record<string, string> }>(pkgPath);
   if (!pkg.scripts) pkg.scripts = {};

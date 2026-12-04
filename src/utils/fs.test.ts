@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
@@ -398,6 +398,17 @@ describe('mergePackageJsonScripts', () => {
     const dir = makeTmpDir();
     expect(mergePackageJsonScripts(dir)).toEqual({ status: 'no-package-json' });
   });
+
+  it('refuses to write package.json through a symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), 'package.json');
+    const original = JSON.stringify({ name: 'external' }, null, 2) + '\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, 'package.json'));
+
+    expect(() => mergePackageJsonScripts(dir)).toThrow('Refusing to write through symlink');
+    expect(readFileSync(external, 'utf8')).toBe(original);
+  });
 });
 
 describe('mergePackageJsonDevDependency', () => {
@@ -492,6 +503,19 @@ describe('mergePackageJsonDevDependency', () => {
   it('returns no-package-json when package.json is missing', () => {
     const dir = makeTmpDir();
     expect(mergePackageJsonDevDependency(dir)).toEqual({ status: 'no-package-json' });
+  });
+
+  it('refuses to write devDependencies through a package.json symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), 'package.json');
+    const original = JSON.stringify({ name: 'external' }, null, 2) + '\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, 'package.json'));
+
+    expect(() => mergePackageJsonDevDependency(dir, '1.0.0')).toThrow(
+      'Refusing to write through symlink',
+    );
+    expect(readFileSync(external, 'utf8')).toBe(original);
   });
 });
 
@@ -737,6 +761,32 @@ describe('replaceManagedSection', () => {
     expect(content.match(/<!-- \/llm-wiki-manager -->/g)).toHaveLength(1);
   });
 
+  it('refuses to amend AGENTS.md through a symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), 'AGENTS.md');
+    const original = '# External notes\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, 'AGENTS.md'));
+
+    expect(() => amendFile(join(dir, 'AGENTS.md'), '# LLM Wiki')).toThrow(
+      'Refusing to write through symlink',
+    );
+    expect(readFileSync(external, 'utf8')).toBe(original);
+  });
+
+  it('refuses to replace a managed section through an AGENTS.md symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), 'AGENTS.md');
+    const original = '<!-- llm-wiki-manager -->\n# Old Wiki\n<!-- /llm-wiki-manager -->\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, 'AGENTS.md'));
+
+    expect(() => replaceManagedSection(join(dir, 'AGENTS.md'), '# New Wiki')).toThrow(
+      'Refusing to write through symlink',
+    );
+    expect(readFileSync(external, 'utf8')).toBe(original);
+  });
+
   it('strips stray end markers from nested-marker upgrades while preserving user content', () => {
     const dir = makeTmpDir();
     const target = join(dir, 'AGENTS.md');
@@ -841,6 +891,17 @@ describe('syncPackageJsonScripts', () => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     expect(pkg.scripts['wiki:lint']).toBe('llm-wiki-manager lint');
   });
+
+  it('refuses to sync package.json scripts through a symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), 'package.json');
+    const original = JSON.stringify({ name: 'external', scripts: {} }, null, 2) + '\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, 'package.json'));
+
+    expect(() => syncPackageJsonScripts(dir)).toThrow('Refusing to write through symlink');
+    expect(readFileSync(external, 'utf8')).toBe(original);
+  });
 });
 
 describe('install config', () => {
@@ -871,6 +932,24 @@ describe('install config', () => {
       'utf8',
     );
     expect(readInstallConfig(dir)).toEqual(config);
+  });
+
+  it('refuses to write install config through a symlink', () => {
+    const dir = makeTmpDir();
+    const external = join(makeTmpDir(), '.llm-wiki-manager.json');
+    const original = '{"version":"external"}\n';
+    writeFileSync(external, original);
+    symlinkSync(external, join(dir, '.llm-wiki-manager.json'));
+
+    expect(() =>
+      writeInstallConfig(dir, {
+        version: '0.1.0',
+        projectName: 'acme',
+        wikiDir: 'wiki',
+        focusDirs: [],
+      }),
+    ).toThrow('Refusing to write through symlink');
+    expect(readFileSync(external, 'utf8')).toBe(original);
   });
 
   it('infers paths from AGENTS.md and schema.md', () => {
